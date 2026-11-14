@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import os
+from dataclasses import dataclass
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -52,7 +53,7 @@ class Settings:
     ACCESS_TOKEN: str = _get("ACCESS_TOKEN", "")
     REFRESH_TOKEN: str = _get("REFRESH_TOKEN", "")
 
-    # ---- 缴费项参数 ----
+    # ---- 缴费项参数(电表) ----
     # 格式均为 "<id>&<名称>",名称仅供展示,按自己的表填写
     FEEITEM_ID: str = _get("FEEITEM_ID", "")
     XIAOQU_ID: str = _get("XIAOQU_ID", "")
@@ -62,15 +63,23 @@ class Settings:
     TYPE: str = _get("TYPE", "IEC")
     LEVEL: str = _get("LEVEL", "4")
 
+    # ---- 缴费项参数(水表,留空表示不采集水费) ----
+    WATER_FEEITEM_ID: str = _get("WATER_FEEITEM_ID", "")
+    WATER_ROOM_ID: str = _get("WATER_ROOM_ID", "")
+
     # ---- 计价与采集 ----
     # 电价,元/度
     PRICE_PER_KWH: float = _get_float("PRICE_PER_KWH", 0.56)
+    # 水价,元/吨
+    PRICE_PER_TON: float = _get_float("PRICE_PER_TON", 4.40)
     # 采集间隔,分钟
     COLLECT_INTERVAL_MINUTES: int = _get_int("COLLECT_INTERVAL_MINUTES", 60)
     # token 提前多久(秒)判定为"需要刷新",默认 3 天
     TOKEN_REFRESH_AHEAD_SECONDS: int = _get_int("TOKEN_REFRESH_AHEAD_SECONDS", 3 * 24 * 3600)
     # 单次用电量异常阈值(度),超过则告警但仍记录
     USAGE_ANOMALY_KWH: float = _get_float("USAGE_ANOMALY_KWH", 200.0)
+    # 单次用水量异常阈值(吨),超过则告警但仍记录
+    USAGE_ANOMALY_TON: float = _get_float("USAGE_ANOMALY_TON", 20.0)
 
     # ---- 数据库 ----
     DB_PATH: str = _get("DB_PATH", str(BASE_DIR / "data" / "dianfei.db"))
@@ -100,3 +109,76 @@ class Settings:
 
 settings = Settings()
 settings.validate()
+
+
+@dataclass(frozen=True)
+class MeterSpec:
+    """一类计量表(电表/水表)的采集、计价与展示参数。
+
+    两类表在上游用的是同一套接口,只是 room_id / feeitemid / 单价不同,
+    因此用同一份代码按 kind 区分即可。
+    """
+
+    kind: str          # 内部标识,同时是数据库里的 kind 列:elec / water
+    scope: str         # 对外 API 路径标识:electricity / water
+    title: str         # 费用名:电费 / 水费
+    quantity: str      # 计量对象:用电量 / 用水量
+    unit: str          # 单位:度 / 吨
+    price: float       # 单价,元/单位
+    anomaly_limit: float  # 单次用量异常阈值
+    feeitem_id: str
+    room_id: str
+    xiaoqu_id: str
+    loudong_id: str
+    louceng_id: str
+    type: str
+    level: str
+
+    @property
+    def enabled(self) -> bool:
+        """缴费项参数齐全才启用,避免用空参数去请求接口。"""
+        return bool(self.feeitem_id and self.room_id)
+
+
+def _build_meters() -> dict[str, MeterSpec]:
+    common = {
+        "xiaoqu_id": settings.XIAOQU_ID,
+        "loudong_id": settings.LOUDONG_ID,
+        "louceng_id": settings.LOUCENG_ID,
+        "type": settings.TYPE,
+        "level": settings.LEVEL,
+    }
+    meters = [
+        MeterSpec(
+            kind="elec", scope="electricity", title="电费",
+            quantity="用电量", unit="度",
+            price=settings.PRICE_PER_KWH, anomaly_limit=settings.USAGE_ANOMALY_KWH,
+            feeitem_id=settings.FEEITEM_ID, room_id=settings.ROOM_ID, **common,
+        ),
+        MeterSpec(
+            kind="water", scope="water", title="水费",
+            quantity="用水量", unit="吨",
+            price=settings.PRICE_PER_TON, anomaly_limit=settings.USAGE_ANOMALY_TON,
+            feeitem_id=settings.WATER_FEEITEM_ID, room_id=settings.WATER_ROOM_ID,
+            **common,
+        ),
+    ]
+    return {m.kind: m for m in meters}
+
+
+#: kind -> MeterSpec;默认关注电表,水表未配置时 enabled=False
+METERS: dict[str, MeterSpec] = _build_meters()
+
+#: scope(electricity/water) -> kind(elec/water)
+SCOPE_TO_KIND: dict[str, str] = {m.scope: m.kind for m in METERS.values()}
+
+
+def get_meter(name: str) -> MeterSpec:
+    """按 kind 或 scope 取计量表配置,未知名称抛 KeyError。"""
+    key = (name or "").strip().lower()
+    if key in METERS:
+        return METERS[key]
+    if key in SCOPE_TO_KIND:
+        return METERS[SCOPE_TO_KIND[key]]
+    raise KeyError(name)
+

@@ -4,7 +4,8 @@ import http from '../api/index'
 
 const props = defineProps({
   period: { type: String, default: 'daily' },
-  price: { type: Number, default: 0.56 },
+  kind: { type: String, default: 'elec' },        // elec | water
+  meter: { type: Object, default: () => ({}) },   // { quantity, unit, title }
   refreshTick: { type: Number, default: 0 },
   day: { type: String, default: '' }, // 每小时视图查看的历史日期(YYYY-MM-DD), 空则取今天
   month: { type: String, default: '' }
@@ -26,9 +27,9 @@ function nowParam() {
 async function load() {
   let url = ''
   const day = props.day || nowParam().day
-  if (props.period === 'hourly') url = `/usage/hourly?day=${day}`
-  else if (props.period === 'daily') url = `/usage/daily?month=${props.month || nowParam().month}`
-  else url = '/usage/monthly'
+  if (props.period === 'hourly') url = `/usage/hourly?day=${day}&kind=${props.kind}`
+  else if (props.period === 'daily') url = `/usage/daily?month=${props.month || nowParam().month}&kind=${props.kind}`
+  else url = `/usage/monthly?kind=${props.kind}`
 
   loading.value = true
   try {
@@ -50,6 +51,7 @@ onMounted(load)
 watch(() => props.period, load)
 watch(() => props.day, load)
 watch(() => props.month, load)
+watch(() => props.kind, load)
 watch(() => props.refreshTick, load)
 </script>
 
@@ -59,8 +61,8 @@ watch(() => props.refreshTick, load)
       <thead>
         <tr>
           <th>{{ periodLabel[period] }}</th>
-          <th>用电量(度)</th>
-          <th>电费(元)</th>
+          <th>{{ meter?.quantity || '用量' }}({{ meter?.unit || '' }})</th>
+          <th>{{ meter?.title || '费用' }}(元)</th>
         </tr>
       </thead>
       <tbody>
@@ -68,13 +70,14 @@ watch(() => props.refreshTick, load)
         <tr v-else-if="!rows.length"><td colspan="3" class="empty">暂无数据</td></tr>
         <tr v-for="(row, i) in rows" :key="i">
           <td>{{ keyLabel(row) }}</td>
-          <td>{{ Number(row.usage_kwh).toFixed(3) }}</td>
+          <td>{{ Number(row.usage).toFixed(3) }}</td>
           <td>{{ Number(row.cost).toFixed(3) }}</td>
         </tr>
       </tbody>
     </table>
   </div>
 </template>
+
 
 <style scoped>
 .table-wrap { margin-top: 16px; overflow-x: auto; }

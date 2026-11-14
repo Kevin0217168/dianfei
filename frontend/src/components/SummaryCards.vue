@@ -11,23 +11,24 @@ function fmt(v) {
 <template>
   <div class="cards">
     <div class="card primary">
-      <div class="label">当前剩余电量</div>
-      <div class="value">{{ fmt(summary?.surplus) }}<span class="unit"> 度</span></div>
+      <div class="label">{{ summary?.surplus_label || '当前剩余' }}</div>
+      <div class="value">{{ fmt(summary?.surplus) }}<span class="unit"> {{ summary?.unit || '' }}</span></div>
     </div>
     <div class="card">
-      <div class="label">今日用电</div>
-      <div class="value">{{ fmt(summary?.today?.usage_kwh) }}<span class="unit"> 度</span></div>
+      <div class="label">今日{{ summary?.quantity || '用量' }}</div>
+      <div class="value">{{ fmt(summary?.today?.usage) }}<span class="unit"> {{ summary?.unit || '' }}</span></div>
     </div>
     <div class="card">
-      <div class="label">今日电费</div>
+      <div class="label">今日{{ summary?.title || '费用' }}</div>
       <div class="value">{{ fmt(summary?.today?.cost) }}<span class="unit"> 元</span></div>
     </div>
     <div class="card">
-      <div class="label">本月电费</div>
+      <div class="label">本月{{ summary?.title || '费用' }}</div>
       <div class="value">{{ fmt(summary?.month?.cost) }}<span class="unit"> 元</span></div>
     </div>
   </div>
 </template>
+
 
 <style scoped>
 .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 16px; margin-bottom: 16px; }

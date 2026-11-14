@@ -1,6 +1,6 @@
-# 家属区电费监控
+# 家属区水电费监控
 
-自动采集校园一卡通站点的电表读数,存储到 SQLite,并提供可视化趋势图(每小时/每日/每月用电量 + 电费,电价可配置)。
+自动采集校园一卡通站点的电表 / 水表读数,存储到 SQLite,并提供可视化趋势图(每小时/每日/每月用量 + 费用,单价可配置)。
 
 ## 架构
 
@@ -43,10 +43,12 @@ cp .env.example .env
 | `BASE_URL` | 一卡通站点地址 | ✅ | 无 |
 | `OAUTH_BASIC` | oauth/token 的 Basic 凭据,base64(`client_id:client_secret`) | ✅ | 无 |
 | `CHARGE_BASIC` | charge 接口的 Basic 凭据,格式同上 | ✅ | 无 |
-| `FEEITEM_ID` / `XIAOQU_ID` / `LOUDONG_ID` / `LOUCENG_ID` / `ROOM_ID` | 缴费项定位参数,格式 `<id>&<名称>` | ✅ | 无 |
+| `FEEITEM_ID` / `XIAOQU_ID` / `LOUDONG_ID` / `LOUCENG_ID` / `ROOM_ID` | 电表缴费项定位参数,格式 `<id>&<名称>` | ✅ | 无 |
+| `WATER_FEEITEM_ID` / `WATER_ROOM_ID` | 水表缴费项定位参数,留空则不采集水费 | ❌ | 空 |
 | `ACCESS_TOKEN` | 登录后抓包得到的 bearer token | ❌ | 空 |
 | `REFRESH_TOKEN` | 刷新 token | ❌ | 空 |
 | `PRICE_PER_KWH` | 电价(元/度) | ❌ | 0.56 |
+| `PRICE_PER_TON` | 水价(元/吨) | ❌ | 4.40 |
 | `COLLECT_INTERVAL_MINUTES` | 采集间隔(分钟) | ❌ | 60 |
 
 ### 2. 启动后端
@@ -76,14 +78,19 @@ npm run dev   # http://localhost:5173
 | GET | `/api/auth/status` | token 状态 |
 | POST | `/api/auth/token` | 手动导入 token |
 | GET | `/api/auth/logs` | 采集日志 |
-| GET | `/api/electricity/current` | 当前读数 |
-| GET | `/api/usage/hourly?day=YYYY-MM-DD` | 每小时用电 |
-| GET | `/api/usage/daily?month=YYYY-MM` | 每日用电 |
-| GET | `/api/usage/monthly` | 每月用电 |
-| GET | `/api/summary` | 汇总卡片数据 |
-| POST | `/api/collect` | 手动触发一次采集 |
+| GET | `/api/meters` | 计量表列表(电/水,含单价与是否启用) |
+| GET | `/api/electricity/current` | 电表当前读数 |
+| GET | `/api/water/current` | 水表当前读数 |
+| GET | `/api/usage/hourly?day=YYYY-MM-DD&kind=elec` | 每小时用量 |
+| GET | `/api/usage/daily?month=YYYY-MM&kind=elec` | 每日用量 |
+| GET | `/api/usage/monthly?kind=elec` | 每月用量 |
+| GET | `/api/summary?kind=elec` | 汇总卡片数据 |
+| POST | `/api/collect?kind=elec` | 手动触发采集(不传 kind 则采集所有表) |
+
+`kind` 支持 `elec`(或 `electricity`)与 `water`,默认 `elec`。
 
 ## 说明
 
-- 用电量 = 相邻两次采集的 `usedAmp` 差值;电费 = 用电量 × 电价
+- 用量 = 相邻两次采集的 `usedAmp` 差值;费用 = 用量 × 单价(电:元/度,水:元/吨)
+- 采集前会校验读数合理性(总读数、已用量、剩余量三者自洽),上游返回矛盾读数时整次采集作废,不会污染基准值
 - token 到期前 3 天会自动用 refresh_token 续期;若 refresh_token 也失效,需在「设置」页手动粘贴新 token

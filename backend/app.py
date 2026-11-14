@@ -8,10 +8,10 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from config import settings
+from config import METERS, settings
 import database as db
 import collector
-from routers import auth, electricity
+from routers import auth, meters
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(name)s %(message)s")
 logger = logging.getLogger("dianfei")
@@ -19,13 +19,22 @@ logger = logging.getLogger("dianfei")
 scheduler: BackgroundScheduler | None = None
 
 
+def _log_results(prefix: str, results: dict[str, dict]) -> None:
+    for kind, result in results.items():
+        spec = METERS.get(kind)
+        title = spec.title if spec else kind
+        if "error" in result:
+            logger.error("%s采集失败[%s]: %s", prefix, title, result["error"])
+        elif result.get("usage") is None:
+            logger.info("%s采集成功[%s]: 剩余 %s,已建立基准", prefix, title, result["surplus"])
+        else:
+            logger.info("%s采集成功[%s]: 剩余 %s,本时段 %s %s",
+                        prefix, title, result["surplus"], result["usage"],
+                        spec.unit if spec else "")
+
+
 def _scheduled_collect():
-    try:
-        result = collector.collect_once()
-        logger.info("定时采集成功: 剩余 %.2f 度, 本时段用电 %s 度",
-                    result["surplus"], result["usage_kwh"])
-    except collector.CollectError as exc:
-        logger.error("定时采集失败: %s", exc)
+    _log_results("定时", collector.collect_all())
 
 
 @asynccontextmanager
@@ -34,10 +43,7 @@ async def lifespan(app: FastAPI):
     db.init_db()
 
     # 首次启动立即采集一次(无数据时先打一个基准点)
-    try:
-        collector.collect_once()
-    except collector.CollectError as exc:
-        logger.warning("启动首采失败(可能 token 未配置): %s", exc)
+    _log_results("启动首采", collector.collect_all())
 
     scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
     scheduler.add_job(
@@ -57,7 +63,7 @@ async def lifespan(app: FastAPI):
         scheduler.shutdown(wait=False)
 
 
-app = FastAPI(title="家属区电费监控", version="1.0.0", lifespan=lifespan)
+app = FastAPI(title="家属区水电费监控", version="1.1.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -68,9 +74,24 @@ app.add_middleware(
 )
 
 app.include_router(auth.router)
-app.include_router(electricity.router)
+app.include_router(meters.router)
 
 
 @app.get("/api/health")
 def health():
-    return {"code": 200, "msg": "ok", "data": {"price_per_kwh": settings.PRICE_PER_KWH}}
+    return {
+        "code": 200,
+        "msg": "ok",
+        "data": {
+            "meters": {
+                spec.kind: {
+                    "title": spec.title,
+                    "unit": spec.unit,
+                    "price": spec.price,
+                    "enabled": spec.enabled,
+                }
+                for spec in METERS.values()
+            },
+        },
+    }
+

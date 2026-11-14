@@ -9,7 +9,7 @@ const tab = ref('dashboard')
 <template>
   <div class="app">
     <header class="navbar">
-      <div class="brand">⚡ 家属区电费监控</div>
+      <div class="brand">⚡💧 家属区水电费监控</div>
       <nav class="tabs">
         <button :class="{ active: tab === 'dashboard' }" @click="tab = 'dashboard'">仪表盘</button>
         <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>

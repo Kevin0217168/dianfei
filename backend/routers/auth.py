@@ -32,6 +32,6 @@ def import_token(req: TokenImportRequest):
 
 
 @router.get("/logs")
-def collect_logs(limit: int = 50):
-    rows = db.recent_logs(limit)
+def collect_logs(limit: int = 50, kind: str | None = None):
+    rows = db.recent_logs(limit, kind)
     return {"code": 200, "msg": "success", "data": [dict(r) for r in rows]}

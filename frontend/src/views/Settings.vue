@@ -45,6 +45,10 @@ function fmtNum(v) {
   return v == null ? '--' : Number(v).toFixed(3)
 }
 
+function kindLabel(k) {
+  return k === 'water' ? '水费' : '电费'
+}
+
 onMounted(() => {
   loadStatus()
   loadLogs()
@@ -76,12 +80,13 @@ onMounted(() => {
     <div class="panel">
       <h3>采集日志</h3>
       <table class="log-table">
-        <thead><tr><th>时间</th><th>状态</th><th>本次用电(度)</th><th>电费(元)</th><th>剩余(度)</th><th>表读数</th><th>说明</th></tr></thead>
+        <thead><tr><th>时间</th><th>类型</th><th>状态</th><th>本次用量</th><th>费用(元)</th><th>剩余</th><th>表读数</th><th>说明</th></tr></thead>
         <tbody>
           <tr v-for="(l, i) in logs" :key="i">
             <td>{{ new Date(l.ts * 1000).toLocaleString('zh-CN') }}</td>
+            <td class="muted">{{ kindLabel(l.kind) }}</td>
             <td><span :class="l.status">{{ l.status === 'ok' ? '成功' : '失败' }}</span></td>
-            <td>{{ fmtNum(l.usage_kwh) }}</td>
+            <td>{{ fmtNum(l.usage) }}</td>
             <td>{{ fmtNum(l.cost) }}</td>
             <td>{{ fmtNum(l.surplus) }}</td>
             <td class="muted">{{ fmtNum(l.used_amp) }}</td>

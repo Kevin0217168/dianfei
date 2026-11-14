@@ -1,17 +1,23 @@
 <script setup>
-import { onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import http from '../api/index'
 import SummaryCards from '../components/SummaryCards.vue'
 import UsageChart from '../components/UsageChart.vue'
 import UsageTable from '../components/UsageTable.vue'
 
+const meters = ref([])          // 后端 /meters 返回的计量表(电/水)
+const kind = ref('elec')        // 当前查看:elec | water
 const summary = ref(null)
-const price = ref(0.56)
 const period = ref('daily') // hourly | daily | monthly
 const collecting = ref(false)
 const refreshTick = ref(0)
 const noticeText = ref('')
 const noticeOk = ref(true)
+
+const currentMeter = computed(
+  () => meters.value.find((m) => m.kind === kind.value) || {}
+)
+const periodTitle = computed(() => `${currentMeter.value.quantity || '用量'}趋势`)
 
 function todayStr() {
   const d = new Date()
@@ -32,10 +38,19 @@ function onMonthChange(e) {
   month.value = e.target.value || currentMonthStr()
 }
 
+async function loadMeters() {
+  const res = await http.get('/meters')
+  const list = (res.data || []).filter((m) => m.enabled)
+  meters.value = list
+  if (list.length && !list.some((m) => m.kind === kind.value)) {
+    kind.value = list[0].kind
+  }
+}
+
 async function loadSummary() {
-  const res = await http.get('/summary')
+  if (!kind.value) return
+  const res = await http.get(`/summary?kind=${kind.value}`)
   summary.value = res.data
-  price.value = res.data.price_per_kwh
 }
 
 async function refreshNow() {
@@ -43,7 +58,7 @@ async function refreshNow() {
   collecting.value = true
   noticeText.value = ''
   try {
-    await http.post('/collect')
+    await http.post(`/collect?kind=${kind.value}`)
     await loadSummary()
     refreshTick.value++ // 通知图表/表格重新拉取
     noticeText.value = '✅ 采集成功, 数据已更新'
@@ -57,7 +72,18 @@ async function refreshNow() {
   }
 }
 
-onMounted(() => {
+onMounted(async () => {
+  try {
+    await loadMeters()
+    await loadSummary()
+  } catch (e) {
+    console.error(e)
+  }
+})
+
+// 切换电/水:清空旧数据并重新拉取
+watch(kind, () => {
+  summary.value = null
   loadSummary().catch((e) => console.error(e))
 })
 </script>
@@ -65,6 +91,14 @@ onMounted(() => {
 <template>
   <div>
     <div class="toolbar">
+      <div class="seg meter-seg">
+        <button
+          v-for="m in meters"
+          :key="m.kind"
+          :class="{ active: kind === m.kind }"
+          @click="kind = m.kind"
+        >{{ m.title }}</button>
+      </div>
       <button class="refresh-btn" :disabled="collecting" @click="refreshNow">
         <span v-if="collecting">⏳ 采集中…</span>
         <span v-else>⚡ 立即刷新</span>
@@ -76,7 +110,7 @@ onMounted(() => {
 
     <div class="panel">
       <div class="panel-head">
-        <h3>用电趋势</h3>
+        <h3>{{ periodTitle }}</h3>
         <div class="seg">
           <button :class="{ active: period === 'hourly' }" @click="period = 'hourly'">每小时</button>
           <button :class="{ active: period === 'daily' }" @click="period = 'daily'">每日</button>
@@ -93,8 +127,22 @@ onMounted(() => {
         <input id="history-month" type="month" :value="month" :max="currentMonthStr()" @change="onMonthChange" />
         <button class="today-btn" @click="month = currentMonthStr()">本月</button>
       </div>
-      <UsageChart :period="period" :price="price" :refresh-tick="refreshTick" :day="day" :month="month" />
-      <UsageTable :period="period" :price="price" :refresh-tick="refreshTick" :day="day" :month="month" />
+      <UsageChart
+        :period="period"
+        :kind="kind"
+        :meter="currentMeter"
+        :refresh-tick="refreshTick"
+        :day="day"
+        :month="month"
+      />
+      <UsageTable
+        :period="period"
+        :kind="kind"
+        :meter="currentMeter"
+        :refresh-tick="refreshTick"
+        :day="day"
+        :month="month"
+      />
     </div>
   </div>
 </template>
@@ -106,6 +154,7 @@ onMounted(() => {
 .seg { display: inline-flex; background: #f0f2f5; border-radius: 8px; padding: 3px; }
 .seg button { border: none; background: transparent; padding: 6px 14px; cursor: pointer; font-size: 13px; color: #606266; border-radius: 6px; }
 .seg button.active { background: #fff; color: #409eff; box-shadow: 0 1px 3px rgba(0,0,0,.1); }
+.meter-seg button.active { color: #409eff; font-weight: 600; }
 .day-picker { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; font-size: 13px; color: #606266; }
 .day-picker input[type="date"], .day-picker input[type="month"] { padding: 5px 8px; border: 1px solid #dcdfe6; border-radius: 6px; font-size: 13px; color: #303133; background: #fff; }
 .today-btn { border: none; background: #f0f2f5; color: #606266; padding: 6px 14px; border-radius: 6px; cursor: pointer; font-size: 13px; }
@@ -116,3 +165,4 @@ onMounted(() => {
 .notice { font-size: 13px; color: #67c23a; }
 .notice.err { color: #f56c6c; }
 </style>
+

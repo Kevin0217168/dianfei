@@ -5,7 +5,8 @@ import http from '../api/index'
 
 const props = defineProps({
   period: { type: String, default: 'daily' },
-  price: { type: Number, default: 0.56 },
+  kind: { type: String, default: 'elec' },        // elec | water
+  meter: { type: Object, default: () => ({}) },   // { quantity, unit, title }
   refreshTick: { type: Number, default: 0 },
   day: { type: String, default: '' }, // 每小时视图查看的历史日期(YYYY-MM-DD), 空则取今天
   month: { type: String, default: '' }
@@ -24,44 +25,47 @@ function nowParam() {
 
 function buildSeries(data) {
   const labels = data.map((it) => it.hour ?? it.day ?? it.month)
-  const kwh = data.map((it) => Number(it.usage_kwh) || 0)
+  const usage = data.map((it) => Number(it.usage) || 0)
   const cost = data.map((it) => Number(it.cost) || 0)
-  return { labels, kwh, cost }
+  return { labels, usage, cost }
 }
 
 async function load() {
   let url = ''
   const day = props.day || nowParam().day
-  if (props.period === 'hourly') url = `/usage/hourly?day=${day}`
-  else if (props.period === 'daily') url = `/usage/daily?month=${props.month || nowParam().month}`
-  else url = '/usage/monthly'
+  if (props.period === 'hourly') url = `/usage/hourly?day=${day}&kind=${props.kind}`
+  else if (props.period === 'daily') url = `/usage/daily?month=${props.month || nowParam().month}&kind=${props.kind}`
+  else url = `/usage/monthly?kind=${props.kind}`
 
   try {
     const res = await http.get(url)
-    const { labels, kwh, cost } = buildSeries(res.data || [])
-    render(labels, kwh, cost)
+    const { labels, usage, cost } = buildSeries(res.data || [])
+    render(labels, usage, cost)
   } catch (e) {
     console.error(e)
     render([], [], [])
   }
 }
 
-function render(labels, kwh, cost) {
+function render(labels, usage, cost) {
   if (!chart) return
+  const quantity = props.meter?.quantity || '用量'
+  const unit = props.meter?.unit || ''
+  const title = props.meter?.title || '费用'
   chart.setOption({
     tooltip: { trigger: 'axis' },
-    legend: { data: ['用电量(度)', '电费(元)'] },
+    legend: { data: [`${quantity}(${unit})`, `${title}(元)`] },
     grid: { left: 50, right: 60, top: 40, bottom: 30 },
     xAxis: { type: 'category', data: labels, axisLabel: { rotate: labels.length > 20 ? 45 : 0 } },
     yAxis: [
-      { type: 'value', name: '度' },
+      { type: 'value', name: unit },
       { type: 'value', name: '元' }
     ],
     series: [
-      { name: '用电量(度)', type: 'bar', data: kwh, itemStyle: { color: '#409eff' } },
-      { name: '电费(元)', type: 'line', yAxisIndex: 1, data: cost, itemStyle: { color: '#f56c6c' } }
+      { name: `${quantity}(${unit})`, type: 'bar', data: usage, itemStyle: { color: '#409eff' } },
+      { name: `${title}(元)`, type: 'line', yAxisIndex: 1, data: cost, itemStyle: { color: '#f56c6c' } }
     ]
-  })
+  }, true)
 }
 
 onMounted(() => {
@@ -80,7 +84,9 @@ function resize() { chart?.resize() }
 watch(() => props.period, load)
 watch(() => props.day, load)
 watch(() => props.month, load)
+watch(() => props.kind, load)
 watch(() => props.refreshTick, load)
+
 </script>
 
 <template>
