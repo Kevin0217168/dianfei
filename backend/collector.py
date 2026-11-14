@@ -8,6 +8,7 @@ import requests
 
 from config import METERS, MeterSpec, get_meter, settings
 import database as db
+import reporter
 import token_manager
 
 
@@ -96,10 +97,14 @@ def _validate_meter(meter: dict, spec: MeterSpec, has_history: bool) -> None:
 
 
 def collect_once(kind: str = "elec", now: Optional[float] = None) -> dict:
-    """按计量类型执行一次采集。返回本次采集结果摘要。"""
+    """按计量类型执行一次采集,并向 Uptime Kuma 上报结果。返回本次采集结果摘要。"""
     spec = get_meter(kind)
     now = now if now is not None else time.time()
     ts = int(now)
+    started = time.perf_counter()
+
+    def _elapsed_ms() -> int:
+        return int((time.perf_counter() - started) * 1000)
 
     try:
         token_state = token_manager.get_valid_token(now)
@@ -148,10 +153,24 @@ def collect_once(kind: str = "elec", now: Optional[float] = None) -> dict:
             usage=result["usage"],
             cost=result["cost"],
         )
+        # 采集成功 → status=up, msg=OK, ping=本次耗时
+        reporter.report_success(spec, result["surplus"], ping_ms=_elapsed_ms())
         return result
 
     except Exception as exc:  # noqa: BLE001
         db.log_collect(spec.kind, ts, "error", str(exc))
+        # 采集失败 → status=down, msg 带上错误信息与最后一次已知剩余量
+        last = None
+        try:
+            last = db.latest_snapshot(spec.kind)
+        except Exception:  # noqa: BLE001
+            pass
+        reporter.report_failure(
+            spec,
+            str(exc),
+            last_surplus=last["surplus"] if last is not None else None,
+            ping_ms=_elapsed_ms(),
+        )
         raise CollectError(str(exc)) from exc
 
 

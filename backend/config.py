@@ -86,6 +86,17 @@ class Settings:
     # ---- 数据库 ----
     DB_PATH: str = _get("DB_PATH", str(BASE_DIR / "data" / "dianfei.db"))
 
+    # ---- 采集结果上报(Uptime Kuma push) ----
+    # 留空表示不上报。格式:
+    #   https://<host>/api/push/<token>?status=up&msg=OK&ping=
+    # 上报时本程序会覆盖 status / msg / ping 参数。
+    PUSH_URL_ELEC: str = _get("PUSH_URL_ELEC", "")
+    PUSH_URL_WATER: str = _get("PUSH_URL_WATER", "")
+    # 上报请求超时(秒),失败只记日志,不影响采集
+    PUSH_TIMEOUT_SECONDS: int = _get_int("PUSH_TIMEOUT_SECONDS", 10)
+    # 单条 msg 的最大长度(Uptime Kuma 侧也会截断)
+    PUSH_MSG_MAX_LEN: int = _get_int("PUSH_MSG_MAX_LEN", 150)
+
     # 必填项:缺失时启动直接失败,避免带着空凭据去请求接口而静默 401
     REQUIRED_KEYS = (
         "BASE_URL",
@@ -130,6 +141,7 @@ class MeterSpec:
     anomaly_limit: float  # 单次用量异常阈值
     collect_interval_minutes: int  # 自动采集间隔(分钟)
     periods: tuple[str, ...]       # 前端可选的统计粒度:hourly/daily/monthly
+    push_url: str                  # 采集后上报的 push 地址,空则不报
     feeitem_id: str
     room_id: str
     xiaoqu_id: str
@@ -148,6 +160,11 @@ class MeterSpec:
         """采集间隔短于一天时,按小时聚合才有意义。"""
         return self.collect_interval_minutes < 24 * 60
 
+    @property
+    def push_enabled(self) -> bool:
+        """是否配置了上报地址。"""
+        return bool(self.push_url)
+
 
 def _build_meters() -> dict[str, MeterSpec]:
     common = {
@@ -164,6 +181,7 @@ def _build_meters() -> dict[str, MeterSpec]:
             price=settings.PRICE_PER_KWH, anomaly_limit=settings.USAGE_ANOMALY_KWH,
             collect_interval_minutes=settings.COLLECT_INTERVAL_MINUTES,
             periods=("hourly", "daily", "monthly"),
+            push_url=settings.PUSH_URL_ELEC,
             feeitem_id=settings.FEEITEM_ID, room_id=settings.ROOM_ID, **common,
         ),
         MeterSpec(
@@ -172,6 +190,7 @@ def _build_meters() -> dict[str, MeterSpec]:
             price=settings.PRICE_PER_TON, anomaly_limit=settings.USAGE_ANOMALY_TON,
             collect_interval_minutes=settings.WATER_COLLECT_INTERVAL_MINUTES,
             periods=("daily", "monthly"),
+            push_url=settings.PUSH_URL_WATER,
             feeitem_id=settings.WATER_FEEITEM_ID, room_id=settings.WATER_ROOM_ID,
             **common,
         ),
