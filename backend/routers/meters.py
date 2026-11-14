@@ -37,6 +37,9 @@ def _meter_meta(spec: MeterSpec) -> dict:
         "unit": spec.unit,
         "price": spec.price,
         "enabled": spec.enabled,
+        # 前端据此隐藏无意义的统计粒度(水表不按小时)
+        "periods": list(spec.periods),
+        "collect_interval_minutes": spec.collect_interval_minutes,
     }
 
 

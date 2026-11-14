@@ -19,6 +19,15 @@ const currentMeter = computed(
 )
 const periodTitle = computed(() => `${currentMeter.value.quantity || '用量'}趋势`)
 
+const PERIOD_LABELS = { hourly: '每小时', daily: '每日', monthly: '每月' }
+// 水表一天只采一次,后端不会返回 hourly
+const periodOptions = computed(() =>
+  (currentMeter.value.periods || ['hourly', 'daily', 'monthly']).map((p) => ({
+    key: p,
+    label: PERIOD_LABELS[p] || p
+  }))
+)
+
 function todayStr() {
   const d = new Date()
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`
@@ -83,6 +92,10 @@ onMounted(async () => {
 
 // 切换电/水:清空旧数据并重新拉取
 watch(kind, () => {
+  // 新计量表不支持当前粒度时回退到它的首个选项(如水表没有"每小时")
+  if (!periodOptions.value.some((p) => p.key === period.value)) {
+    period.value = periodOptions.value[0]?.key || 'daily'
+  }
   summary.value = null
   loadSummary().catch((e) => console.error(e))
 })
@@ -112,9 +125,12 @@ watch(kind, () => {
       <div class="panel-head">
         <h3>{{ periodTitle }}</h3>
         <div class="seg">
-          <button :class="{ active: period === 'hourly' }" @click="period = 'hourly'">每小时</button>
-          <button :class="{ active: period === 'daily' }" @click="period = 'daily'">每日</button>
-          <button :class="{ active: period === 'monthly' }" @click="period = 'monthly'">每月</button>
+          <button
+            v-for="opt in periodOptions"
+            :key="opt.key"
+            :class="{ active: period === opt.key }"
+            @click="period = opt.key"
+          >{{ opt.label }}</button>
         </div>
       </div>
       <div v-if="period === 'hourly'" class="day-picker">

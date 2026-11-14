@@ -72,8 +72,10 @@ class Settings:
     PRICE_PER_KWH: float = _get_float("PRICE_PER_KWH", 0.56)
     # 水价,元/吨
     PRICE_PER_TON: float = _get_float("PRICE_PER_TON", 4.40)
-    # 采集间隔,分钟
+    # 采集间隔,分钟(电表)
     COLLECT_INTERVAL_MINUTES: int = _get_int("COLLECT_INTERVAL_MINUTES", 60)
+    # 采集间隔,分钟(水表)。水表读数只精确到 0.1 吨,一天采一次即可
+    WATER_COLLECT_INTERVAL_MINUTES: int = _get_int("WATER_COLLECT_INTERVAL_MINUTES", 24 * 60)
     # token 提前多久(秒)判定为"需要刷新",默认 3 天
     TOKEN_REFRESH_AHEAD_SECONDS: int = _get_int("TOKEN_REFRESH_AHEAD_SECONDS", 3 * 24 * 3600)
     # 单次用电量异常阈值(度),超过则告警但仍记录
@@ -126,6 +128,8 @@ class MeterSpec:
     unit: str          # 单位:度 / 吨
     price: float       # 单价,元/单位
     anomaly_limit: float  # 单次用量异常阈值
+    collect_interval_minutes: int  # 自动采集间隔(分钟)
+    periods: tuple[str, ...]       # 前端可选的统计粒度:hourly/daily/monthly
     feeitem_id: str
     room_id: str
     xiaoqu_id: str
@@ -138,6 +142,11 @@ class MeterSpec:
     def enabled(self) -> bool:
         """缴费项参数齐全才启用,避免用空参数去请求接口。"""
         return bool(self.feeitem_id and self.room_id)
+
+    @property
+    def collects_hourly(self) -> bool:
+        """采集间隔短于一天时,按小时聚合才有意义。"""
+        return self.collect_interval_minutes < 24 * 60
 
 
 def _build_meters() -> dict[str, MeterSpec]:
@@ -153,12 +162,16 @@ def _build_meters() -> dict[str, MeterSpec]:
             kind="elec", scope="electricity", title="电费",
             quantity="用电量", unit="度",
             price=settings.PRICE_PER_KWH, anomaly_limit=settings.USAGE_ANOMALY_KWH,
+            collect_interval_minutes=settings.COLLECT_INTERVAL_MINUTES,
+            periods=("hourly", "daily", "monthly"),
             feeitem_id=settings.FEEITEM_ID, room_id=settings.ROOM_ID, **common,
         ),
         MeterSpec(
             kind="water", scope="water", title="水费",
             quantity="用水量", unit="吨",
             price=settings.PRICE_PER_TON, anomaly_limit=settings.USAGE_ANOMALY_TON,
+            collect_interval_minutes=settings.WATER_COLLECT_INTERVAL_MINUTES,
+            periods=("daily", "monthly"),
             feeitem_id=settings.WATER_FEEITEM_ID, room_id=settings.WATER_ROOM_ID,
             **common,
         ),

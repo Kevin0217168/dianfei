@@ -49,7 +49,8 @@ cp .env.example .env
 | `REFRESH_TOKEN` | 刷新 token | ❌ | 空 |
 | `PRICE_PER_KWH` | 电价(元/度) | ❌ | 0.56 |
 | `PRICE_PER_TON` | 水价(元/吨) | ❌ | 4.40 |
-| `COLLECT_INTERVAL_MINUTES` | 采集间隔(分钟) | ❌ | 60 |
+| `COLLECT_INTERVAL_MINUTES` | 电表采集间隔(分钟) | ❌ | 60 |
+| `WATER_COLLECT_INTERVAL_MINUTES` | 水表采集间隔(分钟) | ❌ | 1440 |
 
 ### 2. 启动后端
 
@@ -92,5 +93,7 @@ npm run dev   # http://localhost:5173
 ## 说明
 
 - 用量 = 相邻两次采集的 `usedAmp` 差值;费用 = 用量 × 单价(电:元/度,水:元/吨)
+- 采集频率按表配置:电表每 60 分钟,水表每 1440 分钟(一天一次);水表读数只到 0.1 吨,
+  因此前端在水费页不提供「每小时」粒度
 - 采集前会校验读数合理性(总读数、已用量、剩余量三者自洽),上游返回矛盾读数时整次采集作废,不会污染基准值
 - token 到期前 3 天会自动用 refresh_token 续期;若 refresh_token 也失效,需在「设置」页手动粘贴新 token

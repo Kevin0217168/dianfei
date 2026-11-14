@@ -8,7 +8,7 @@ from apscheduler.schedulers.background import BackgroundScheduler
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
-from config import METERS, settings
+from config import METERS
 import database as db
 import collector
 from routers import auth, meters
@@ -33,8 +33,12 @@ def _log_results(prefix: str, results: dict[str, dict]) -> None:
                         spec.unit if spec else "")
 
 
-def _scheduled_collect():
-    _log_results("定时", collector.collect_all())
+def _scheduled_collect(kind: str):
+    try:
+        result = collector.collect_once(kind)
+    except collector.CollectError as exc:
+        result = {"kind": kind, "error": str(exc)}
+    _log_results("定时", {kind: result})
 
 
 @asynccontextmanager
@@ -46,16 +50,23 @@ async def lifespan(app: FastAPI):
     _log_results("启动首采", collector.collect_all())
 
     scheduler = BackgroundScheduler(timezone="Asia/Shanghai")
-    scheduler.add_job(
-        _scheduled_collect,
-        "interval",
-        minutes=settings.COLLECT_INTERVAL_MINUTES,
-        id="collect_job",
-        max_instances=1,
-        coalesce=True,
-    )
+    # 每类表按自己的间隔采集:电表默认 60 分钟,水表默认 1 天
+    for spec in METERS.values():
+        if not spec.enabled:
+            continue
+        scheduler.add_job(
+            _scheduled_collect,
+            "interval",
+            minutes=spec.collect_interval_minutes,
+            args=[spec.kind],
+            id=f"collect_{spec.kind}",
+            max_instances=1,
+            coalesce=True,
+        )
+        logger.info("调度任务[%s]: 每 %d 分钟采集一次",
+                    spec.title, spec.collect_interval_minutes)
     scheduler.start()
-    logger.info("调度器已启动, 采集间隔 %d 分钟", settings.COLLECT_INTERVAL_MINUTES)
+    logger.info("调度器已启动")
 
     yield
 
