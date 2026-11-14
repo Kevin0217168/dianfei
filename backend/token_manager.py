@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import base64
 import json
+import logging
 import time
 from dataclasses import dataclass
 from typing import Optional
@@ -15,6 +16,8 @@ import requests
 
 from config import settings
 import database as db
+
+logger = logging.getLogger("dianfei")
 
 
 class TokenError(Exception):
@@ -105,7 +108,19 @@ def get_valid_token(now: Optional[float] = None) -> TokenState:
     # 3) 已过期/临近过期 → 尝试用 refresh_token 刷新(DB 或 .env)
     refresh_token = (row["refresh_token"] if row is not None else "") or settings.REFRESH_TOKEN
     if refresh_token:
-        return _refresh(refresh_token)
+        try:
+            return _refresh(refresh_token)
+        except Exception as exc:  # noqa: BLE001
+            # refresh_token 可能已被服务端吊销(oauth/token 返回 400)。
+            # 此时若手里的 access_token 尚未真正过期,继续用它,避免采集中断;
+            # 等它真过期后会再次走到这里并抛出明确错误。
+            if env_state and env_state.expires_at > now:
+                logger.warning(
+                    "token 刷新失败(%s),沿用 .env 中仍有效的 access_token(剩余 %.2f 天)",
+                    exc, (env_state.expires_at - now) / 86400,
+                )
+                return env_state
+            raise
 
     # 4) 无 refresh_token 可用,但 .env 的 access token 尚未过期 → 先用着
     if env_state and env_state.expires_at > now:
