@@ -54,6 +54,43 @@ def _parse_meter(raw: dict) -> dict:
     return {"all_amp": all_amp, "used_amp": used_amp, "surplus": surplus}
 
 
+# 剩余电量与(总读数-已用电量)之间允许的误差(度)。
+# 正常数据实测偏差 < 0.001,留 0.1 以容忍上游对 surplus 的两位小数取整。
+_SURPLUS_TOLERANCE = 0.1
+
+
+def _validate_meter(meter: dict) -> None:
+    """校验读数的合理性,不合格则整次采集作废(不入库)。
+
+    上游偶尔会返回自相矛盾的读数(code 仍为 200),例如:
+        allAmp=9842.34, usedAmp=0.0, surplusCharge=9842.34
+    这类读数一旦入库,下一次采集会把 0 当作基准,算出上万度的用电量。
+
+    校验项:
+      1. 总读数必须为正;
+      2. 已用电量必须为正,且不能大于总读数;
+      3. 剩余电量应与 (总读数 - 已用电量) 基本一致,即三者自洽。
+    """
+    all_amp = meter["all_amp"]
+    used_amp = meter["used_amp"]
+    surplus = meter["surplus"]
+
+    detail = f"allAmp={all_amp}, usedAmp={used_amp}, surplusCharge={surplus}"
+
+    if all_amp <= 0:
+        raise CollectError(f"读数异常(总读数非正数): {detail}")
+    if used_amp <= 0:
+        raise CollectError(f"读数异常(已用电量非正数,疑似上游返回空读数): {detail}")
+    if used_amp > all_amp:
+        raise CollectError(f"读数异常(已用电量大于总读数): {detail}")
+
+    expected_surplus = all_amp - used_amp
+    if abs(surplus - expected_surplus) > _SURPLUS_TOLERANCE:
+        raise CollectError(
+            f"读数异常(剩余电量与总读数不自洽,期望约 {expected_surplus:.2f}): {detail}"
+        )
+
+
 def collect_once(now: Optional[float] = None) -> dict:
     """执行一次采集。返回本次采集结果摘要。"""
     now = now if now is not None else time.time()
@@ -67,6 +104,8 @@ def collect_once(now: Optional[float] = None) -> dict:
             raise CollectError(f"接口返回异常: {raw}")
 
         meter = _parse_meter(raw)
+        # 上游偶发返回自相矛盾读数,先校验再入库,避免污染基准值
+        _validate_meter(meter)
         db.insert_snapshot(ts, meter["all_amp"], meter["used_amp"], meter["surplus"], raw)
 
         prev = db.latest_snapshot_prev(ts)
