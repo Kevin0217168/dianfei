@@ -82,6 +82,10 @@ class Settings:
     USAGE_ANOMALY_KWH: float = _get_float("USAGE_ANOMALY_KWH", 200.0)
     # 单次用水量异常阈值(吨),超过则告警但仍记录
     USAGE_ANOMALY_TON: float = _get_float("USAGE_ANOMALY_TON", 20.0)
+    # 余量告警线:剩余电量低于该值(度)→ 上报 status=down 提示充值
+    LOW_SURPLUS_ELEC: float = _get_float("LOW_SURPLUS_ELEC", 50.0)
+    # 余量告警线:剩余水量低于该值(吨)→ 上报 status=down 提示充值
+    LOW_SURPLUS_WATER: float = _get_float("LOW_SURPLUS_WATER", 2.0)
 
     # ---- 数据库 ----
     DB_PATH: str = _get("DB_PATH", str(BASE_DIR / "data" / "dianfei.db"))
@@ -142,6 +146,7 @@ class MeterSpec:
     collect_interval_minutes: int  # 自动采集间隔(分钟)
     periods: tuple[str, ...]       # 前端可选的统计粒度:hourly/daily/monthly
     push_url: str                  # 采集后上报的 push 地址,空则不报
+    low_surplus: float             # 余量告警线,剩余量低于它则上报 down
     feeitem_id: str
     room_id: str
     xiaoqu_id: str
@@ -182,6 +187,7 @@ def _build_meters() -> dict[str, MeterSpec]:
             collect_interval_minutes=settings.COLLECT_INTERVAL_MINUTES,
             periods=("hourly", "daily", "monthly"),
             push_url=settings.PUSH_URL_ELEC,
+            low_surplus=settings.LOW_SURPLUS_ELEC,
             feeitem_id=settings.FEEITEM_ID, room_id=settings.ROOM_ID, **common,
         ),
         MeterSpec(
@@ -191,6 +197,7 @@ def _build_meters() -> dict[str, MeterSpec]:
             collect_interval_minutes=settings.WATER_COLLECT_INTERVAL_MINUTES,
             periods=("daily", "monthly"),
             push_url=settings.PUSH_URL_WATER,
+            low_surplus=settings.LOW_SURPLUS_WATER,
             feeitem_id=settings.WATER_FEEITEM_ID, room_id=settings.WATER_ROOM_ID,
             **common,
         ),

@@ -70,8 +70,19 @@ def report(spec: MeterSpec, ok: bool, msg: str = "", ping_ms: Optional[int] = No
 
 def report_success(spec: MeterSpec, surplus: Optional[float] = None,
                    ping_ms: Optional[int] = None) -> bool:
-    """采集成功:msg 固定为 OK,pong 展示本次采集耗时。"""
-    return report(spec, True, "OK", ping_ms)
+    """采集成功:msg 带上剩余量;剩余量低于告警线时按 down 上报提示充值。"""
+    if surplus is None:
+        return report(spec, True, "OK", ping_ms)
+
+    # 余量不足按"服务降级"处理,让看板直接变红提醒充值
+    if surplus < spec.low_surplus:
+        msg = (
+            f"余量过少,请充值(剩余 {surplus:g} {spec.unit},"
+            f"告警线 {spec.low_surplus:g} {spec.unit})"
+        )
+        return report(spec, False, msg, ping_ms)
+
+    return report(spec, True, f"剩余 {surplus:g} {spec.unit}", ping_ms)
 
 
 def report_failure(spec: MeterSpec, error: str, last_surplus: Optional[float] = None,
