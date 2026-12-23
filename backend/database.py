@@ -321,6 +321,23 @@ def usage_monthly(kind: str = DEFAULT_KIND) -> list[dict[str, Any]]:
     return _rows_to_dicts(rows)
 
 
+def usage_range(start: str, end: str, kind: str = DEFAULT_KIND) -> dict[str, Any]:
+    """指定日期区间(含首尾)内的总用量与费用,日期按本地时区计算。"""
+    with get_conn() as conn:
+        row = conn.execute(
+            """
+            SELECT ROUND(COALESCE(SUM(usage), 0), 3) AS usage,
+                   ROUND(COALESCE(SUM(cost), 0), 3) AS cost,
+                   COUNT(*) AS records
+            FROM usage_records
+            WHERE kind = ?
+              AND strftime('%Y-%m-%d', ts, 'unixepoch', 'localtime') BETWEEN ? AND ?
+            """,
+            (kind, start, end),
+        ).fetchone()
+    return dict(row)
+
+
 def summary_today(kind: str = DEFAULT_KIND) -> dict[str, Any]:
     with get_conn() as conn:
         row = conn.execute(

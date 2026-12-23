@@ -1,6 +1,7 @@
 <script setup>
 import { ref } from 'vue'
 import Dashboard from './views/Dashboard.vue'
+import ElectricitySplit from './views/ElectricitySplit.vue'
 import Settings from './views/Settings.vue'
 
 const tab = ref('dashboard')
@@ -12,11 +13,13 @@ const tab = ref('dashboard')
       <div class="brand">⚡💧 家属区水电费监控</div>
       <nav class="tabs">
         <button :class="{ active: tab === 'dashboard' }" @click="tab = 'dashboard'">仪表盘</button>
+        <button :class="{ active: tab === 'split' }" @click="tab = 'split'">合租分摊</button>
         <button :class="{ active: tab === 'settings' }" @click="tab = 'settings'">设置</button>
       </nav>
     </header>
     <main class="content">
       <Dashboard v-if="tab === 'dashboard'" />
+      <ElectricitySplit v-else-if="tab === 'split'" />
       <Settings v-else />
     </main>
   </div>

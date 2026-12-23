@@ -112,6 +112,21 @@ def monthly(kind: str = "elec"):
     return {"code": 200, "msg": "success", "data": db.usage_monthly(spec.kind)}
 
 
+@router.get("/usage/range")
+def usage_range(start: str, end: str, kind: str = "elec"):
+    """读取某个日期区间(含首尾)内已记录的合计用量,供分摊页填入全屋总表。"""
+    spec = _spec(kind)
+    _validate_day(start)
+    _validate_day(end)
+    if date.fromisoformat(start) > date.fromisoformat(end):
+        raise HTTPException(status_code=400, detail="结束日期不能早于开始日期")
+    return {
+        "code": 200,
+        "msg": "success",
+        "data": db.usage_range(start, end, spec.kind),
+    }
+
+
 # ---------- 汇总 ----------
 
 @router.get("/summary")
