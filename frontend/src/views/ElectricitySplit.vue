@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import http from '../api/index'
 import { calculateSplit, getPeriodDays } from '../utils/electricitySplit'
 
@@ -39,6 +39,17 @@ const endDate = ref(initialRange.end)
 const price = ref(null)
 const priceLoading = ref(true)
 const priceError = ref('')
+
+const monitorTotal = reactive({
+  loading: false,
+  loaded: false,
+  error: '',
+  records: 0,
+  usage: null
+})
+const totalFromMonitor = ref(false)
+let totalRequestId = 0
+let totalEditVersion = 0
 
 const form = reactive({
   total: '',
@@ -116,6 +127,11 @@ const calculation = computed(() => {
   }
 })
 
+function onTotalInput() {
+  totalFromMonitor.value = false
+  totalEditVersion += 1
+}
+
 async function loadPrice() {
   priceLoading.value = true
   priceError.value = ''
@@ -135,7 +151,75 @@ async function loadPrice() {
   }
 }
 
-onMounted(loadPrice)
+async function loadMonitorTotal() {
+  const requestId = ++totalRequestId
+  const start = startDate.value
+  const end = endDate.value
+  monitorTotal.error = ''
+
+  if (!start || !end) {
+    monitorTotal.loading = false
+    monitorTotal.loaded = false
+    monitorTotal.records = 0
+    monitorTotal.usage = null
+    return
+  }
+  try {
+    getPeriodDays(start, end)
+  } catch {
+    monitorTotal.loading = false
+    monitorTotal.loaded = false
+    monitorTotal.records = 0
+    monitorTotal.usage = null
+    return
+  }
+
+  const editVersion = totalEditVersion
+  monitorTotal.loading = true
+  try {
+    const res = await http.get('/usage/range', {
+      params: { start, end, kind: 'elec' }
+    })
+    if (requestId !== totalRequestId) return
+
+    const data = res.data || {}
+    const records = Number(data.records) || 0
+    const usage = records > 0 ? Number(data.usage) : null
+    monitorTotal.records = records
+    monitorTotal.usage = Number.isFinite(usage) ? usage : null
+    monitorTotal.loaded = true
+
+    if (Number.isFinite(usage) && editVersion === totalEditVersion) {
+      form.total = usage.toFixed(2)
+      totalFromMonitor.value = true
+    }
+  } catch (error) {
+    if (requestId !== totalRequestId) return
+    monitorTotal.records = 0
+    monitorTotal.usage = null
+    monitorTotal.loaded = true
+    monitorTotal.error = error?.message || '读取监控数据失败'
+  } finally {
+    if (requestId === totalRequestId) {
+      monitorTotal.loading = false
+    }
+  }
+}
+
+watch([startDate, endDate], () => {
+  totalEditVersion += 1
+  form.total = ''
+  totalFromMonitor.value = false
+  monitorTotal.loaded = false
+  monitorTotal.records = 0
+  monitorTotal.usage = null
+  loadMonitorTotal()
+})
+
+onMounted(() => {
+  loadPrice()
+  loadMonitorTotal()
+})
 </script>
 
 <template>
@@ -196,11 +280,33 @@ onMounted(loadPrice)
               step="0.01"
               inputmode="decimal"
               placeholder="0.00"
+              @input="onTotalInput"
             />
             <span>度</span>
           </span>
-          <small>所选期间内的全屋总用电量</small>
+          <small>所选期间内的全屋总用电量，自动读取监控记录，可手动修改</small>
         </label>
+        <div class="monitor-row">
+          <span v-if="monitorTotal.loading" class="monitor-status">正在读取监控数据…</span>
+          <span v-else-if="monitorTotal.error" class="monitor-status error-text">
+            监控读取失败：{{ monitorTotal.error }}，可手动填写
+          </span>
+          <span v-else-if="monitorTotal.loaded && monitorTotal.records > 0" class="monitor-status">
+            监控已记录 {{ fmt(monitorTotal.usage) }} 度
+            <template v-if="totalFromMonitor">（已自动填入）</template>
+            <template v-else>（当前为手动填写）</template>
+          </span>
+          <span v-else-if="monitorTotal.loaded" class="monitor-status">
+            该期间监控暂无记录，可手动填写
+          </span>
+          <span v-else class="monitor-status">选择日期后读取监控</span>
+          <button
+            v-if="startDate && endDate"
+            type="button"
+            class="link-btn"
+            @click="loadMonitorTotal"
+          >重新读取</button>
+        </div>
 
         <div class="group-title">A（你）的用电</div>
         <div class="field-grid">
@@ -511,6 +617,10 @@ onMounted(loadPrice)
 .input-with-unit input { width: 100%; min-width: 0; border: none; outline: none; padding: 8px 10px; font-size: 14px; color: #303133; background: transparent; font-family: inherit; }
 .input-with-unit > span { flex-shrink: 0; padding-right: 10px; font-size: 12px; color: #909399; }
 .field small, .ups-field small { font-size: 11px; color: #909399; line-height: 1.5; }
+.monitor-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: -2px 0 6px; min-height: 18px; }
+.monitor-status { font-size: 11px; color: #409eff; line-height: 1.5; }
+.monitor-status.error-text { color: #f56c6c; }
+.monitor-row .link-btn { font-size: 11px; }
 .group-title { margin: 18px 0 10px; padding-left: 8px; border-left: 3px solid #409eff; font-size: 13px; font-weight: 600; color: #303133; }
 .field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
 .ups-field { margin-top: 16px; padding-top: 14px; border-top: 1px dashed #e4e7ed; display: flex; flex-direction: column; gap: 6px; }
